@@ -89,8 +89,6 @@ import dagger.hilt.android.HiltAndroidApp
 import javax.inject.Inject
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 @HiltAndroidApp
@@ -225,8 +223,7 @@ private fun App(startPage: String, miniPlayer: Boolean, playback: PlaybackCoordi
     }
     val fullScreen = route == "player"
     // Only the on/off flag is observed here, so position updates do not recompose the whole app.
-    val sessionActive by remember { playback.state.map { it.active }.distinctUntilChanged() }
-        .collectAsStateWithLifecycle(playback.state.value.active)
+    val sessionActive by playback.active.collectAsStateWithLifecycle()
     val showMini = miniPlayer && sessionActive && route != null && !fullScreen
     val expand = { nav.navigate("player") { launchSingleTop = true } }
     // Turning the setting off must not leave audio playing with no controls.

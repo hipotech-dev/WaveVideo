@@ -37,6 +37,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
@@ -97,6 +101,10 @@ class PlaybackCoordinator @Inject constructor(
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val persist = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    /** Whether there is a session at all. Changes rarely, unlike [state]. */
+    val active: StateFlow<Boolean> =
+        state.map { it.active }.stateIn(scope, SharingStarted.Eagerly, false)
+
     // Just enough to bring the queue back if Android ends the process.
     private val snapshot = context.getSharedPreferences("playback", Context.MODE_PRIVATE)
     private val player by lazy { engine.player().also { it.addListener(this) } }
