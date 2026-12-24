@@ -23,6 +23,17 @@ Record device model, Android version and APK build. Leave a box empty if not tri
 - [ ] Home button pauses; background audio setting; headset buttons; unplug headphones
 - [ ] Lock and unlock with a long press of OK
 
+## Mini-player
+- [ ] Back from full screen: video continues in the bar without restarting
+- [ ] Open folders, search and settings while it plays; audio has no gap
+- [ ] Remote reaches play, next, close and full screen; bottom row of a list is not hidden
+- [ ] Full screen again keeps position, speed, audio track and subtitle
+- [ ] Choosing another video replaces the current one; choosing the same one does not restart it
+- [ ] Close stops sound and removes the media notification
+- [ ] Home pauses; with background audio on, sound continues
+- [ ] Force-close by the system (not "Force stop"), reopen: bar returns, paused
+- [ ] Turn the setting off: Back stops playback as before
+
 ## Data
 - [ ] Favorites, playlists, order and progress survive a restart and an app update
 - [ ] Delete a file from details (system confirmation appears)

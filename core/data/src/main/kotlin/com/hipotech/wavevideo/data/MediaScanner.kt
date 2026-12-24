@@ -82,6 +82,7 @@ class MediaScanner @Inject constructor(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var job: Job? = null
+    private var again = false
     private val state = MutableStateFlow(ScanProgress())
     val progress = state.asStateFlow()
     private val thumbnailDir get() = File(context.cacheDir, "thumbs")
@@ -89,8 +90,25 @@ class MediaScanner @Inject constructor(
     /** Starts a scan unless one is already running. */
     @Synchronized
     fun scan(): Job {
-        job?.takeIf { it.isActive }?.let { return it }
-        return scope.launch { runScan() }.also { job = it }
+        job?.takeIf { it.isActive }?.let {
+            again = true
+            return it
+        }
+        again = false
+        return scope.launch {
+            do {
+                runScan()
+            } while (takeRequest())
+        }.also { job = it }
+    }
+
+    @Synchronized
+    private fun takeRequest(): Boolean {
+        val repeat = again
+        again = false
+        // Cleared under the same lock, so a request arriving now starts a new scan.
+        if (!repeat) job = null
+        return repeat
     }
 
     fun cancel() {

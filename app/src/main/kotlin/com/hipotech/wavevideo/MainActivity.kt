@@ -11,6 +11,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.provider.MediaStore
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -36,12 +37,14 @@ import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -74,6 +77,9 @@ import com.hipotech.wavevideo.library.LibraryActions
 import com.hipotech.wavevideo.library.PlaylistScreen
 import com.hipotech.wavevideo.library.PlaylistsScreen
 import com.hipotech.wavevideo.library.SearchScreen
+import com.hipotech.wavevideo.playback.PlayRequest
+import com.hipotech.wavevideo.playback.PlaybackCoordinator
+import com.hipotech.wavevideo.player.MiniPlayer
 import com.hipotech.wavevideo.player.PlayerScreen
 import com.hipotech.wavevideo.settings.SettingsScreen
 import com.hipotech.wavevideo.ui.WaveTheme
@@ -83,12 +89,16 @@ import dagger.hilt.android.HiltAndroidApp
 import javax.inject.Inject
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 @HiltAndroidApp
 class WaveVideoApp : Application()
 
 private data class Destination(val route: String, val label: String, val icon: ImageVector)
+
+private val nowPlaying = Destination("player", "Now playing", Icons.Filled.PlayCircle)
 
 private val destinations = listOf(
     Destination("home", "Home", Icons.Filled.Home),
@@ -104,6 +114,7 @@ private val destinations = listOf(
 class MainActivity : ComponentActivity() {
     @Inject lateinit var scanner: MediaScanner
     @Inject lateinit var settings: SettingsRepository
+    @Inject lateinit var playback: PlaybackCoordinator
 
     private var pendingRescan: Job? = null
     private var lastAccess: MediaAccess? = null
@@ -138,7 +149,7 @@ class MainActivity : ComponentActivity() {
                 if (refusedForGood) openAppSettings() else scanner.scan()
             }
             WaveTheme(loaded.pureBlack) {
-                App(loaded.startPage) { permissions.launch(mediaPermissions()) }
+                App(loaded.startPage, loaded.miniPlayer, playback) { permissions.launch(mediaPermissions()) }
             }
         }
         window.decorView.post { Diagnostics.log("perf", "activity start ${SystemClock.elapsedRealtime() - started} ms") }
@@ -150,6 +161,27 @@ class MainActivity : ComponentActivity() {
         val access = mediaAccess(this)
         if (lastAccess != null && lastAccess != access) scanner.scan()
         lastAccess = access
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations) playback.onAppBackgrounded()
+    }
+
+    // Media buttons keep working while browsing with the mini-player.
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (playback.state.value.active) {
+            when (keyCode) {
+                KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> playback.togglePlay()
+                KeyEvent.KEYCODE_MEDIA_PLAY -> playback.play()
+                KeyEvent.KEYCODE_MEDIA_PAUSE -> playback.pause()
+                KeyEvent.KEYCODE_MEDIA_NEXT -> playback.skip(1)
+                KeyEvent.KEYCODE_MEDIA_PREVIOUS -> playback.skip(-1)
+                else -> return super.onKeyDown(keyCode, event)
+            }
+            return true
+        }
+        return super.onKeyDown(keyCode, event)
     }
 
     private fun openAppSettings() {
@@ -174,56 +206,69 @@ private fun NavHostController.section(route: String) = navigate(route) {
 }
 
 @Composable
-private fun App(startPage: String, onRequestAccess: () -> Unit) {
+private fun App(startPage: String, miniPlayer: Boolean, playback: PlaybackCoordinator, onRequestAccess: () -> Unit) {
     val nav = rememberNavController()
     val start = remember { startPage }
     val route = nav.currentBackStackEntryAsState().value?.destination?.route
     val actions = remember(nav) {
         object : LibraryActions {
             override fun details(id: Long) = nav.navigate("details/$id")
-            override fun play(id: Long, context: String, shuffle: Boolean, restart: Boolean) =
-                nav.navigate("player/$id?context=${Uri.encode(context)}&shuffle=$shuffle&restart=$restart")
+            override fun play(id: Long, context: String, shuffle: Boolean, restart: Boolean) {
+                playback.start(PlayRequest(id, context, shuffle, restart))
+                nav.navigate("player") { launchSingleTop = true }
+            }
             override fun open(route: String) = nav.section(route)
             override fun folder(name: String) = nav.navigate("folder?name=${Uri.encode(name)}")
             override fun playlist(id: Long) = nav.navigate("playlist/$id")
             override fun requestAccess() = onRequestAccess()
         }
     }
-    val fullScreen = route?.startsWith("player") == true
+    val fullScreen = route == "player"
+    // Only the on/off flag is observed here, so position updates do not recompose the whole app.
+    val sessionActive by remember { playback.state.map { it.active }.distinctUntilChanged() }
+        .collectAsStateWithLifecycle(playback.state.value.active)
+    val showMini = miniPlayer && sessionActive && route != null && !fullScreen
+    val expand = { nav.navigate("player") { launchSingleTop = true } }
+    // Turning the setting off must not leave audio playing with no controls.
+    // The route is null for the first frame, which must not count as having left the player.
+    LaunchedEffect(miniPlayer, route) { if (!miniPlayer && route != null && !fullScreen) playback.close() }
+    val exitPlayer = {
+        if (nav.currentDestination?.route == "player") {
+            val current = playback.state.value
+            if (!miniPlayer || current.askResume || current.failure != null || current.ended) playback.close()
+            nav.popBackStack()
+        }
+        Unit
+    }
 
     BoxWithConstraints(Modifier.fillMaxSize().then(if (fullScreen) Modifier else Modifier.safeDrawingPadding())) {
         val wide = maxWidth >= 600.dp
         val content: @Composable (Modifier) -> Unit = { modifier ->
-            Box(modifier) {
-                NavHost(nav, startDestination = start) {
-                    composable("home") { HomeScreen(actions) }
-                    composable("library") { BrowseScreen(actions) }
-                    composable("favorites") { BrowseScreen(actions, favorites = true) }
-                    composable("folders") { FoldersScreen(actions) }
-                    composable("playlists") { PlaylistsScreen(actions) }
-                    composable("search") { SearchScreen(actions) }
-                    composable("settings") {
-                        SettingsScreen(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE, onRequestAccess)
+            Column(modifier) {
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    NavHost(nav, startDestination = start) {
+                        composable("home") { HomeScreen(actions) }
+                        composable("library") { BrowseScreen(actions) }
+                        composable("favorites") { BrowseScreen(actions, favorites = true) }
+                        composable("folders") { FoldersScreen(actions) }
+                        composable("playlists") { PlaylistsScreen(actions) }
+                        composable("search") { SearchScreen(actions) }
+                        composable("settings") {
+                            SettingsScreen(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE, onRequestAccess)
+                        }
+                        composable("folder?name={name}") { entry ->
+                            BrowseScreen(actions, folder = entry.arguments?.getString("name").orEmpty())
+                        }
+                        composable("details/{id}", listOf(navArgument("id") { type = NavType.LongType })) { entry ->
+                            DetailsScreen(entry.arguments?.getLong("id") ?: -1, actions, { nav.popBackStack() })
+                        }
+                        composable("playlist/{id}", listOf(navArgument("id") { type = NavType.LongType })) { entry ->
+                            PlaylistScreen(entry.arguments?.getLong("id") ?: -1, actions, { nav.popBackStack() })
+                        }
+                        composable("player") { PlayerScreen(onExit = exitPlayer) }
                     }
-                    composable("folder?name={name}") { entry ->
-                        BrowseScreen(actions, folder = entry.arguments?.getString("name").orEmpty())
-                    }
-                    composable("details/{id}", listOf(navArgument("id") { type = NavType.LongType })) { entry ->
-                        DetailsScreen(entry.arguments?.getLong("id") ?: -1, actions, { nav.popBackStack() })
-                    }
-                    composable("playlist/{id}", listOf(navArgument("id") { type = NavType.LongType })) { entry ->
-                        PlaylistScreen(entry.arguments?.getLong("id") ?: -1, actions, { nav.popBackStack() })
-                    }
-                    composable(
-                        "player/{id}?context={context}&shuffle={shuffle}&restart={restart}",
-                        listOf(
-                            navArgument("id") { type = NavType.LongType },
-                            navArgument("context") { type = NavType.StringType; defaultValue = "all" },
-                            navArgument("shuffle") { type = NavType.BoolType; defaultValue = false },
-                            navArgument("restart") { type = NavType.BoolType; defaultValue = false },
-                        ),
-                    ) { PlayerScreen(onExit = { nav.popBackStack() }) }
                 }
+                if (showMini) MiniPlayer(playback, expand)
             }
         }
         val select = { destination: String -> nav.section(destination) }
@@ -236,6 +281,8 @@ private fun App(startPage: String, onRequestAccess: () -> Unit) {
                         contentPadding = PaddingValues(12.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
+                        // A short route to the player that does not require scrolling past a long list.
+                        if (showMini) item { NavItem(nowPlaying, false, Modifier.fillMaxWidth()) { expand() } }
                         items(destinations) { NavItem(it, route == it.route, Modifier.fillMaxWidth(), select) }
                     }
                 }

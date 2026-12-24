@@ -210,6 +210,7 @@ fun SettingsScreen(versionName: String, versionCode: Int, onScanPermission: () -
             pick("Default picture size", aspects.indices.toList(), s.aspect, { aspects[it] }) { a, v -> a.copy(aspect = v) }
             toggle("Prefer software decoder", s.preferSoftwareDecoder) { it.copy(preferSoftwareDecoder = !it.preferSoftwareDecoder) }
             toggle("Play next video automatically", s.autoPlayNext) { it.copy(autoPlayNext = !it.autoPlayNext) }
+            toggle("Mini-player while browsing", s.miniPlayer) { it.copy(miniPlayer = !it.miniPlayer) }
             toggle("Keep audio playing in background", s.backgroundAudio) { it.copy(backgroundAudio = !it.backgroundAudio) }
             pick("Screen rotation", rotations.indices.toList(), s.rotation, { rotations[it] }) { a, v -> a.copy(rotation = v) }
 

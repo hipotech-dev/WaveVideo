@@ -12,6 +12,7 @@ import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.provider.OpenableColumns
+import android.util.Rational
 import android.util.TypedValue
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
@@ -69,8 +70,6 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.hilt.navigation.compose.hiltViewModel
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.C
 import androidx.media3.ui.AspectRatioFrameLayout
@@ -95,7 +94,8 @@ private tailrec fun Context.activity(): ComponentActivity? = when (this) {
 }
 
 @Composable
-fun PlayerScreen(onExit: () -> Unit, model: PlayerViewModel = hiltViewModel()) {
+fun PlayerScreen(onExit: () -> Unit, viewModel: PlayerViewModel = hiltViewModel()) {
+    val model = viewModel.playback
     val state by model.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val activity = remember(context) { context.activity() }
@@ -135,20 +135,15 @@ fun PlayerScreen(onExit: () -> Unit, model: PlayerViewModel = hiltViewModel()) {
         }
     }
 
-    DisposableEffect(activity, state.settings.backgroundAudio, state.audioOnly) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP && activity?.isChangingConfigurations != true) {
-                if (state.settings.backgroundAudio || state.audioOnly) model.save() else model.pause()
-            }
-        }
+    LaunchedEffect(state.active) { if (!state.active) onExit() }
+
+    DisposableEffect(activity) {
         val pip = androidx.core.util.Consumer<androidx.core.app.PictureInPictureModeChangedInfo> {
             inPip = it.isInPictureInPictureMode
             if (inPip) controls = false
         }
-        activity?.lifecycle?.addObserver(observer)
         activity?.addOnPictureInPictureModeChangedListener(pip)
         onDispose {
-            activity?.lifecycle?.removeObserver(observer)
             activity?.removeOnPictureInPictureModeChangedListener(pip)
         }
     }
@@ -333,7 +328,16 @@ fun PlayerScreen(onExit: () -> Unit, model: PlayerViewModel = hiltViewModel()) {
                     if (Build.VERSION.SDK_INT >= 26 && context.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
                         item {
                             ActionButton("Picture in picture") {
-                                val entered = runCatching { activity?.enterPictureInPictureMode(PictureInPictureParams.Builder().build()) }
+                                val entered = runCatching {
+                                    val v = state.video
+                                    val params = PictureInPictureParams.Builder()
+                                    if (v != null && v.width > 0 && v.height > 0) {
+                                        // Android only accepts ratios between about 1:2.39 and 2.39:1.
+                                        val ratio = (v.width.toFloat() / v.height).coerceIn(0.42f, 2.38f)
+                                        params.setAspectRatio(Rational((ratio * 1000).toInt(), 1000))
+                                    }
+                                    activity?.enterPictureInPictureMode(params.build())
+                                }
                                 if (entered.getOrNull() != true) hint = "Picture in picture is not available."
                             }
                         }

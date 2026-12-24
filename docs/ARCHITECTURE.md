@@ -14,6 +14,12 @@
 
 Screens use MVVM with `StateFlow`; data access goes through `LibraryRepository`; Hilt wires implementations.
 
+## Playback ownership
+`PlaybackCoordinator` (application scope, `core:playback`) holds the queue, current item, tracks,
+subtitles and progress saving, and publishes one `StateFlow`. The full player and the mini-player only
+display it. Playback ends on Close, when the video disappears from the library, or when the process ends.
+Background video pauses unless background audio is on.
+
 ## Database (version 1)
 | Table | Key | Notes |
 |---|---|---|

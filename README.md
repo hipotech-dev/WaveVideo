@@ -2,13 +2,13 @@
 
 Offline video player for Android TV (primary), phones and tablets. No internet permission, no accounts.
 
-> **Status: not yet built or run.** The Android code has never been compiled. Only the pure Kotlin
-> module `core:model` has been compiled and unit-tested. The first GitHub Actions run is the first real build.
-> Screenshots will be added once the app runs.
+> **Status: in development.** GitHub Actions builds a debug APK. Behaviour on a real TV is not yet
+> confirmed and there is no signed release. See [docs/AUDIT.md](docs/AUDIT.md).
 
 ## Features
 - Scans MediaStore (including indexed USB/SD volumes) and folders you add with the system picker
 - Home, Library (sort/filter, grid/list), Folders, Playlists, Favorites, Search, details, Settings
+- Mini-player: playback continues while you browse; Back from full screen returns to the library
 - Media3 player: resume, seek, speed, audio/subtitle tracks, external SRT/VTT/ASS with delay,
   picture sizes, lock, picture in picture, repeat, shuffle, background audio, media keys
 
