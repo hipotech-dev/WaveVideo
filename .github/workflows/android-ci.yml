@@ -94,6 +94,15 @@ jobs:
           profile: tv_1080p
           disable-animations: true
           script: bash gradlew :app:connectedDebugAndroidTest --stacktrace
+      - name: Summarise failed device tests
+        if: failure()
+        run: |
+          {
+            echo '## Failed device tests'
+            echo '```'
+            grep -rh -A6 '<failure' app/build/outputs/androidTest-results/ | head -60
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: always()
         with:

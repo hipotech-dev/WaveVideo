@@ -3,6 +3,7 @@ package com.hipotech.wavevideo
 import android.net.Uri
 import android.view.KeyEvent
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.room.Room
@@ -113,15 +114,30 @@ class NavigationTest {
 
     @Test fun remoteCanOpenASection() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
+        fun press(key: Int) {
+            instrumentation.sendKeyDownUpSync(key)
+            compose.waitForIdle()
+        }
+        fun awaitFocus(step: String, node: () -> SemanticsNodeInteraction) {
+            compose.waitUntil(step, 15_000) { runCatching { node().assertIsFocused() }.isSuccess }
+        }
         awaitText("WAVEVIDEO")
-        instrumentation.setInTouchMode(false)
-        compose.onAllNodesWithText("Settings")[0].performSemanticsAction(SemanticsActions.RequestFocus)
-        instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
-        awaitText("Default landing page")
-        compose.waitForIdle()
-        compose.onNodeWithText("Default landing page").assertIsFocused()
-        instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
-        awaitText("Close")
+        // A real key press leaves touch mode, as the first press on a TV remote does.
+        press(KeyEvent.KEYCODE_DPAD_DOWN)
+        val menuItem = { compose.onAllNodesWithText("Settings")[0] }
+        menuItem().performSemanticsAction(SemanticsActions.RequestFocus)
+        awaitFocus("Settings menu item takes focus") { menuItem() }
+
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        compose.waitUntil("OK opens Settings", 15_000) {
+            compose.onAllNodesWithText("Default landing page").fetchSemanticsNodes().isNotEmpty()
+        }
+        awaitFocus("focus moves to the first setting") { compose.onNodeWithText("Default landing page") }
+
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        compose.waitUntil("OK opens the choice dialog", 15_000) {
+            compose.onAllNodesWithText("Close").fetchSemanticsNodes().isNotEmpty()
+        }
     }
 }
 
