@@ -1,0 +1,10 @@
+<resources>
+    <style name="Theme.WaveVideo" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/wave_background</item>
+    </style>
+    <style name="Theme.WaveVideo.Splash" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/wave_background</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash</item>
+        <item name="postSplashScreenTheme">@style/Theme.WaveVideo</item>
+    </style>
+</resources>
